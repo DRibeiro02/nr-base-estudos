@@ -20,31 +20,59 @@ export default function MyStudies() {
   }, []);
 
   async function fetchMyStudies() {
-    setLoading(true);
-    const { data: { user } } = await supabase.auth.getUser();
+  setLoading(true);
+  const { data: { user } } = await supabase.auth.getUser();
 
-    if (!user) return;
+  if (!user) {
+    setLoading(false);
+    return;
+  }
 
-    // Busca os documentos através da tabela de acesso (JOIN)
-    const { data, error } = await supabase
-      .from('user_access')
-      .select(`
-        documents (
-          id,
-          title,
-          thumbnail_url,
-          file_path
-        )
-      `)
-      .eq('user_id', user.id);
+  try {
+    // 1. Primeiro, checamos o perfil para ver se é Admin
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single();
 
-    if (!error && data) {
-      // Mapeia o resultado para extrair apenas os dados do documento
-      const docs = data.map((item: any) => item.documents).filter(Boolean);
+    if (profile?.role === 'admin') {
+      // 2. Lógica Master: Admin vê TUDO o que existe no catálogo
+      const { data: allDocs, error: adminError } = await supabase
+        .from('documents')
+        .select('id, title, thumbnail_url, file_path')
+        .order('created_at', { ascending: false });
+
+      if (adminError) throw adminError;
+      setMyDocuments(allDocs || []);
+      
+    } else {
+      // 3. Lógica de Aluno: Vê apenas o que comprou (Seu código original ajustado)
+      const { data: accessData, error: userError } = await supabase
+        .from('user_access')
+        .select(`
+          documents (
+            id,
+            title,
+            thumbnail_url,
+            file_path
+          )
+        `)
+        .eq('user_id', user.id);
+
+      if (userError) throw userError;
+
+      const docs = accessData
+        ? accessData.map((item: any) => item.documents).filter(Boolean)
+        : [];
       setMyDocuments(docs);
     }
+  } catch (error: any) {
+    console.error("Erro ao carregar estudos:", error.message);
+  } finally {
     setLoading(false);
   }
+}
 
   const renderItem = ({ item }: { item: Document }) => (
     <TouchableOpacity 

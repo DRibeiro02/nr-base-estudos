@@ -41,9 +41,19 @@ export default function Dashboard() {
 
     // 2. Buscamos as categorias e documentos
     const { data: categoriesData } = await supabase
-      .from('categories')
-      .select(`id, title, documents (id, title, thumbnail_url)`)
-      .order('display_order', { ascending: true });
+  .from('categories')
+  .select(`
+    id, 
+    title, 
+    documents (
+      id, 
+      title, 
+      thumbnail_url,
+      created_at
+    )
+  `)
+  .order('display_order', { ascending: true }) // Ordena as fileiras (Novos Estudos, Dicas, etc)
+  .order('created_at', { foreignTable: 'documents', ascending: false });
 
     // 3. Buscamos os acessos
     const { data: accessData } = await supabase

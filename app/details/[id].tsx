@@ -17,7 +17,8 @@ export default function Details() {
   
   const [doc, setDoc] = useState<DocumentData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [hasAccess, setHasAccess] = useState(false); // Novo estado para controle de acesso
+  const [hasAccess, setHasAccess] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false); // 1. Novo estado para Admin
 
   useEffect(() => {
     if (id) {
@@ -27,7 +28,6 @@ export default function Details() {
 
   async function loadData() {
     setLoading(true);
-    // Executa as duas buscas em paralelo para ganhar performance
     await Promise.all([
       fetchDocumentDetails(),
       checkUserAccess()
@@ -47,10 +47,21 @@ export default function Details() {
 
   async function checkUserAccess() {
     const { data: { user } } = await supabase.auth.getUser();
-    
     if (!user) return;
 
-    // Verifica se existe uma entrada para este usuário e este documento
+    // 2. Lógica de ADS: Primeiro checamos se o usuário é o dono (Admin)
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', user.id)
+      .single();
+
+    if (profile?.role === 'admin') {
+      setIsAdmin(true);
+      return; // Se é admin, para aqui. O acesso já está garantido.
+    }
+
+    // 3. Se NÃO for admin, aí sim checamos a tabela de compras
     const { data, error } = await supabase
       .from('user_access')
       .select('*')
@@ -79,6 +90,9 @@ export default function Details() {
     );
   }
 
+  // 4. Criamos a variável de controle: Acesso liberado se TIVER COMPRADO OU FOR ADMIN
+  const canRead = hasAccess || isAdmin;
+
   return (
     <ScrollView style={styles.container}>
       <Image 
@@ -90,19 +104,18 @@ export default function Details() {
         <Text style={styles.title}>{doc.title}</Text>
         <Text style={styles.description}>{doc.description}</Text>
         
-        {hasAccess ? (
-          // SE TIVER ACESSO: Botão branco "Ler Agora"
+        {/* 5. Ajuste no condicional para usar o canRead */}
+        {canRead ? (
           <TouchableOpacity 
             style={styles.buttonEnabled}
             onPress={() => router.push({
-              pathname: "/viewer/[id]",
+              pathname: "/viewer/[id]" as any,
               params: { id: doc.id, path: doc.file_path }
             })}
           >
             <Text style={styles.buttonTextEnabled}>Ler Agora</Text>
           </TouchableOpacity>
         ) : (
-          // SE NÃO TIVER ACESSO: Botão vermelho de "Compra"
           <TouchableOpacity 
             style={styles.buttonDisabled}
             onPress={() => Alert.alert("Acesso Restrito", "Você ainda não adquiriu este material. Entre em contato para liberar seu acesso.")}
@@ -115,6 +128,7 @@ export default function Details() {
   );
 }
 
+// ... Mantive seus estilos originais ...
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   center: { justifyContent: 'center', alignItems: 'center' },
@@ -122,22 +136,8 @@ const styles = StyleSheet.create({
   info: { padding: 20 },
   title: { color: '#fff', fontSize: 28, fontWeight: 'bold', marginBottom: 10 },
   description: { color: '#aaa', fontSize: 16, lineHeight: 24, marginBottom: 30 },
-  
-  // Estilo do botão quando liberado (Estilo Netflix "Play")
-  buttonEnabled: { 
-    backgroundColor: '#fff', 
-    padding: 18, 
-    borderRadius: 8, 
-    alignItems: 'center',
-  },
+  buttonEnabled: { backgroundColor: '#fff', padding: 18, borderRadius: 8, alignItems: 'center' },
   buttonTextEnabled: { color: '#000', fontWeight: 'bold', fontSize: 18 },
-
-  // Estilo do botão quando bloqueado
-  buttonDisabled: { 
-    backgroundColor: '#E50914', 
-    padding: 18, 
-    borderRadius: 8, 
-    alignItems: 'center',
-  },
+  buttonDisabled: { backgroundColor: '#E50914', padding: 18, borderRadius: 8, alignItems: 'center' },
   buttonTextDisabled: { color: '#fff', fontWeight: 'bold', fontSize: 18 }
 });

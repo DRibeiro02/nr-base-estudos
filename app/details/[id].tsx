@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, Image, TouchableOpacity, ScrollView, ActivityIndicator, Alert, Linking } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { supabase } from '../../src/lib/supabase';
 
@@ -9,6 +9,7 @@ interface DocumentData {
   description: string;
   thumbnail_url: string;
   file_path: string;
+  checkout_url?: string;
 }
 
 export default function Details() {
@@ -46,33 +47,34 @@ export default function Details() {
   }
 
   async function checkUserAccess() {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return;
 
-    // 2. Lógica de ADS: Primeiro checamos se o usuário é o dono (Admin)
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
+  // 1. Check Admin
+  const { data: profile } = await supabase.from('profiles').select('role').eq('id', user.id).single();
+  if (profile?.role === 'admin') {
+    setIsAdmin(true);
+    return;
+  }
 
-    if (profile?.role === 'admin') {
-      setIsAdmin(true);
-      return; // Se é admin, para aqui. O acesso já está garantido.
-    }
+  // 2. Check Acesso Individual
+  const { data: directAccess } = await supabase.from('user_access').select('*').eq('user_id', user.id).eq('document_id', id).single();
+  if (directAccess) { setHasAccess(true); return; }
 
-    // 3. Se NÃO for admin, aí sim checamos a tabela de compras
-    const { data, error } = await supabase
-      .from('user_access')
+  // 3. 🚀 NOVO: Check se ele comprou o COMBO (via Hotmart)
+  const { data: myPackages } = await supabase.from('user_packages').select('package_id').eq('user_id', user.id);
+  if (myPackages && myPackages.length > 0) {
+    const packageIds = myPackages.map(p => p.package_id);
+    const { data: packageDoc } = await supabase
+      .from('package_items')
       .select('*')
-      .eq('user_id', user.id)
+      .in('package_id', packageIds)
       .eq('document_id', id)
       .single();
 
-    if (data && !error) {
-      setHasAccess(true);
-    }
+    if (packageDoc) setHasAccess(true);
   }
+}
 
   if (loading) {
     return (
@@ -107,21 +109,40 @@ export default function Details() {
         {/* 5. Ajuste no condicional para usar o canRead */}
         {canRead ? (
           <TouchableOpacity 
-            style={styles.buttonEnabled}
-            onPress={() => router.push({
-              pathname: "/viewer/[id]" as any,
-              params: { id: doc.id, path: doc.file_path }
-            })}
-          >
-            <Text style={styles.buttonTextEnabled}>Ler Agora</Text>
-          </TouchableOpacity>
+  style={styles.buttonEnabled}
+  onPress={() => {
+    // 🚀 A MUDANÇA É AQUI: Nome exato do seu bucket no Supabase
+    const { data } = supabase.storage
+      .from('educational-content') 
+      .getPublicUrl(doc.file_path);
+
+    console.log("Link gerado:", data.publicUrl);
+
+    router.push({
+      pathname: `/viewer/${doc.id}`,
+      params: { 
+        path: data.publicUrl, 
+        title: doc.title 
+      }
+    } as any);
+  }}
+>
+  <Text style={styles.buttonTextEnabled}>Ler Agora</Text>
+</TouchableOpacity>
         ) : (
           <TouchableOpacity 
-            style={styles.buttonDisabled}
-            onPress={() => Alert.alert("Acesso Restrito", "Você ainda não adquiriu este material. Entre em contato para liberar seu acesso.")}
-          >
-            <Text style={styles.buttonTextDisabled}>Adquirir Material</Text>
-          </TouchableOpacity>
+  style={styles.buttonDisabled}
+  onPress={() => {
+    if (doc.checkout_url) {
+      // 🚀 Abre o navegador do celular direto no checkout da Hotmart
+      Linking.openURL(doc.checkout_url);
+    } else {
+      Alert.alert("Aviso", "O link para este material ainda não está disponível.");
+    }
+  }}
+>
+  <Text style={styles.buttonTextDisabled}>Adquirir Material</Text>
+</TouchableOpacity>
         )}
       </View>
     </ScrollView>

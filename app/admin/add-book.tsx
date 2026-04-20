@@ -9,20 +9,19 @@ import { decode } from 'base64-arraybuffer';
 import * as FileSystem from 'expo-file-system/legacy';
 
 export default function AddBook() {
-  const { categoryId, id } = useLocalSearchParams();
+  const { categoryId, id, returnToPackage } = useLocalSearchParams();
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [fetching, setFetching] = useState(false);
   const [categories, setCategories] = useState<any[]>([]);
 
-  // States do formulário
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(categoryId || '');
   const [image, setImage] = useState<any>(null);
   const [pdf, setPdf] = useState<any>(null);
   const [existingImageUrl, setExistingImageUrl] = useState('');
-  const [existingPdfPath, setExistingPdfPath] = useState(''); // Importante para Edição
+  const [existingPdfPath, setExistingPdfPath] = useState('');
 
   useEffect(() => {
     fetchCategories();
@@ -30,27 +29,45 @@ export default function AddBook() {
   }, [id]);
 
   async function fetchCategories() {
-    const { data } = await supabase.from('categories').select('id, title');
-    if (data) setCategories(data);
-  }
-
-  async function loadBookData() {
-    setFetching(true);
-    const { data, error } = await supabase
-      .from('documents')
-      .select('*')
-      .eq('id', id)
-      .single();
+  const { data } = await supabase.from('categories').select('id, title');
+  if (data) {
+    setCategories(data);
     
-    if (data) {
-      setTitle(data.title);
-      setDescription(data.description || '');
-      setSelectedCategory(data.category_id);
-      setExistingImageUrl(data.thumbnail_url);
-      setExistingPdfPath(data.file_path);
+    // Se estiver vindo de um combo, define o ID da categoria fantasma automaticamente
+    if (returnToPackage && !selectedCategory) {
+      const hiddenCat = data.find(c => c.title === 'Exclusivo Combo');
+      if (hiddenCat) {
+        setSelectedCategory(hiddenCat.id);
+      } else {
+        setSelectedCategory(data[0].id); // Fallback caso não ache a categoria
+      }
     }
-    setFetching(false);
   }
+}
+
+  const [isComboOnly, setIsComboOnly] = useState(false);
+
+// No seu loadBookData, carregue esse valor
+async function loadBookData() {
+  setFetching(true);
+  const { data, error } = await supabase
+    .from('documents')
+    .select('*')
+    .eq('id', id)
+    .single();
+  
+  if (data) {
+    setTitle(data.title);
+    setDescription(data.description || '');
+    setSelectedCategory(data.category_id);
+    setExistingImageUrl(data.thumbnail_url);
+    setExistingPdfPath(data.file_path);
+    setIsComboOnly(data.is_combo_only); // 🚀 Carrega a marcação do banco
+  }
+  setFetching(false);
+}
+
+  
 
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -108,53 +125,72 @@ export default function AddBook() {
 
   // --- FUNÇÃO HANDLE SAVE UNIFICADA (Lógica de ADS: Insert ou Update) ---
   async function handleSave() {
-    // Validação: Se não tem ID (novo), imagem e pdf são obrigatórios. Se tem ID (edição), são opcionais.
-    if (!title || !selectedCategory || (!id && (!image || !pdf))) {
-      const msg = 'Preencha os campos obrigatórios e selecione os arquivos.';
-      if (Platform.OS === 'web') window.alert(msg);
-      else Alert.alert('Erro', msg);
-      return;
-    }
+  // 🚀 VALIDAÇÃO ATUALIZADA:
+  const isComboBook = isComboOnly || !!returnToPackage;
+
+  if (!title || (!isComboBook && !selectedCategory) || (!id && (!image || !pdf))) {
+    const msg = 'Preencha os campos obrigatórios e selecione os arquivos.';
+    if (Platform.OS === 'web') window.alert(msg);
+    else Alert.alert('Erro', msg);
+    return;
+  }
 
     setLoading(true);
     try {
       let finalImageUrl = existingImageUrl;
       let finalPdfPath = existingPdfPath;
 
-      // Se o usuário selecionou uma NOVA imagem
       if (image) {
         const uploadImg = await uploadToStorage('capas', image);
         finalImageUrl = uploadImg.url;
       }
 
-      // Se o usuário selecionou um NOVO pdf
       if (pdf) {
         const uploadPdf = await uploadToStorage('estudos', pdf);
         finalPdfPath = uploadPdf.path;
       }
 
       const bookData = {
-        title,
-        description,
-        category_id: selectedCategory,
-        thumbnail_url: finalImageUrl,
-        file_path: finalPdfPath,
-      };
+  title,
+  description,
+  category_id: selectedCategory,
+  thumbnail_url: finalImageUrl,
+  file_path: finalPdfPath,
+  is_combo_only: !!returnToPackage // 🚀 Isso garante que se veio de um combo, vira TRUE
+};
 
-      let error;
       if (id) {
-        // MODO EDIÇÃO
-        const result = await supabase.from('documents').update(bookData).eq('id', id);
-        error = result.error;
+        // --- MODO EDIÇÃO ---
+        const { error } = await supabase.from('documents').update(bookData).eq('id', id);
+        if (error) throw error;
       } else {
-        // MODO NOVO CADASTRO
-        const result = await supabase.from('documents').insert([bookData]);
-        error = result.error;
+        // --- MODO NOVO CADASTRO (Ajustado para pegar o ID gerado) ---
+        const { data: newBook, error: insertError } = await supabase
+          .from('documents')
+          .insert([bookData])
+          .select() // Importante para retornar os dados inseridos
+          .single();
+
+        if (insertError) throw insertError;
+
+        // 🚀 LÓGICA DE VÍNCULO AO COMBO
+        if (returnToPackage && newBook) {
+          console.log("Vinculando novo livro ao combo:", returnToPackage);
+          const { error: linkError } = await supabase
+            .from('package_items')
+            .insert([{
+              package_id: returnToPackage,
+              document_id: newBook.id
+            }]);
+          
+          if (linkError) {
+            console.error("Erro ao vincular ao combo:", linkError.message);
+            // Aqui você decide se quer avisar o usuário ou apenas logar
+          }
+        }
       }
 
-      if (error) throw error;
-
-      const successMsg = id ? 'Material atualizado!' : 'Material cadastrado com sucesso!';
+      const successMsg = id ? 'Material atualizado!' : 'Material cadastrado e vinculado!';
       if (Platform.OS === 'web') window.alert(successMsg);
       else Alert.alert('Sucesso!', successMsg);
       
@@ -181,18 +217,23 @@ export default function AddBook() {
         <Text style={styles.label}>Sinopse</Text>
         <TextInput style={[styles.input, { height: 100 }]} multiline value={description} onChangeText={setDescription} placeholder="Descrição..." placeholderTextColor="#444" />
 
-        <Text style={styles.label}>Categoria</Text>
-        <View style={styles.categoryList}>
-          {categories.map((cat) => (
-            <TouchableOpacity 
-              key={cat.id} 
-              style={[styles.catBtn, selectedCategory === cat.id && styles.catBtnSelected]}
-              onPress={() => setSelectedCategory(cat.id)}
-            >
-              <Text style={[styles.catBtnText, selectedCategory === cat.id && { color: '#fff' }]}>{cat.title}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {/* --- ALTERAÇÃO 2: Esconder Categoria se for Combo --- */}
+        {!returnToPackage && (
+          <>
+            <Text style={styles.label}>Categoria</Text>
+            <View style={styles.categoryList}>
+              {categories.map((cat) => (
+                <TouchableOpacity 
+                  key={cat.id} 
+                  style={[styles.catBtn, selectedCategory === cat.id && styles.catBtnSelected]}
+                  onPress={() => setSelectedCategory(cat.id)}
+                >
+                  <Text style={[styles.catBtnText, selectedCategory === cat.id && { color: '#fff' }]}>{cat.title}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
+        )}
 
         <View style={styles.uploadSection}>
           <TouchableOpacity style={styles.uploadBtn} onPress={pickImage}>

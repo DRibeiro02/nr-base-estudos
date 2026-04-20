@@ -10,12 +10,13 @@ export default function AdminDashboard() {
   const menuItems = [
     { title: 'Novo Livro/PDF', icon: 'book', route: '/admin/add-book' },
     { title: 'Gerenciar Categorias', icon: 'list', route: '/admin/categories' },
+    // 🚀 NOVO BOTÃO ADICIONADO AQUI
+    { title: 'Editar Livro', icon: 'library', route: '/admin/edit-books-list' },
     { title: 'Criar Pacote (Combo)', icon: 'gift', route: '/admin/packages' },
   ];
 
   return (
     <View style={styles.container}>
-      {/* ADICIONE ESTA LINHA AQUI PARA TIRAR O TOPO PRETO PADRÃO */}
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={styles.header}>
@@ -47,7 +48,7 @@ const styles = StyleSheet.create({
   headerTitle: { color: '#fff', fontSize: 22, fontWeight: 'bold', marginLeft: 15 },
   menuGrid: { paddingHorizontal: 20, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
   menuCard: { 
-    width: '47%', 
+    width: '47%', // Mantém 2 itens por linha
     backgroundColor: '#1a1a1a', 
     padding: 20, 
     borderRadius: 15, 

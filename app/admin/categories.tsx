@@ -40,20 +40,100 @@ export default function ManageCategories() {
     setNewTitle('');
   }
 
-  async function handleDelete(id: string) {
-    const confirmDelete = () => {
-      supabase.from('categories').delete().eq('id', id).then(({ error }) => {
-        if (!error) setCategories(prev => prev.filter(c => c.id !== id));
-        else Alert.alert("Erro", "Essa categoria possui livros vinculados. Delete os livros primeiro.");
-      });
+  async function handleDelete(id: string, title: string) {
+    
+    // 1. Função para deletar TUDO (Livros + Categoria)
+    const executeCascadeDelete = async () => {
+      try {
+        setLoading(true);
+        console.log("Iniciando limpeza profunda da categoria:", id);
+
+        // 1. Buscar os IDs de todos os documentos desta categoria
+        const { data: docs, error: fetchError } = await supabase
+          .from('documents')
+          .select('id')
+          .eq('category_id', id);
+
+        if (fetchError) throw fetchError;
+
+        if (docs && docs.length > 0) {
+          const docIds = docs.map(d => d.id);
+          console.log("Documentos encontrados para apagar:", docIds);
+
+          // 2. Limpar referências em 'package_items' (Combos)
+          await supabase.from('package_items').delete().in('document_id', docIds);
+
+          // 3. Limpar referências em 'user_access' (Acessos de usuários)
+          await supabase.from('user_access').delete().in('document_id', docIds);
+
+          // 4. Agora sim, apagar os documentos
+          const { error: docError } = await supabase
+            .from('documents')
+            .delete()
+            .in('id', docIds);
+
+          if (docError) throw docError;
+        }
+
+        // 5. Por fim, apagar a categoria
+        const { error: catError } = await supabase
+          .from('categories')
+          .delete()
+          .eq('id', id);
+
+        if (catError) throw catError;
+
+        // Sucesso total
+        setCategories(prev => prev.filter(c => c.id !== id));
+        console.log("Categoria e todas as dependências apagadas com sucesso!");
+        
+        if (Platform.OS !== 'web') {
+          Alert.alert("Sucesso", "Categoria e materiais removidos.");
+        }
+
+      } catch (error: any) {
+        console.error("Erro na exclusão completa:", error.message);
+        const errorMsg = "Erro ao apagar dependências. Verifique o console F12.";
+        Platform.OS === 'web' ? window.alert(errorMsg) : Alert.alert("Erro", errorMsg);
+      } finally {
+        setLoading(false);
+      }
     };
 
+    // 2. Tentativa de exclusão simples
+    const trySimpleDelete = async () => {
+      const { error } = await supabase.from('categories').delete().eq('id', id);
+
+      if (error) {
+        // Se cair aqui, é porque tem livros vinculados
+        if (Platform.OS === 'web') {
+          const confirmCascade = window.confirm(
+            `A categoria "${title}" possui livros vinculados. Deseja apagar a categoria E todos os livros dentro dela?`
+          );
+          if (confirmCascade) executeCascadeDelete();
+        } else {
+          Alert.alert(
+            "Categoria Ocupada",
+            `A categoria "${title}" possui livros vinculados. Deseja apagar a categoria E todos os livros dentro dela?`,
+            [
+              { text: "Não, cancelar", style: "cancel" },
+              { text: "Sim, apagar tudo", style: "destructive", onPress: executeCascadeDelete }
+            ]
+          );
+        }
+      } else {
+        // Deletou direto (não tinha livros)
+        setCategories(prev => prev.filter(c => c.id !== id));
+      }
+    };
+
+    // 3. Primeira confirmação (Botão da lixeira)
     if (Platform.OS === 'web') {
-      if (window.confirm("Deseja excluir esta categoria?")) confirmDelete();
+      if (window.confirm(`Deseja excluir a categoria "${title}"?`)) trySimpleDelete();
     } else {
-      Alert.alert("Excluir", "Deseja excluir esta categoria?", [
-        { text: "Cancelar" },
-        { text: "Excluir", style: 'destructive', onPress: confirmDelete }
+      Alert.alert("Excluir", `Deseja excluir a categoria "${title}"?`, [
+        { text: "Cancelar", style: "cancel" },
+        { text: "Excluir", style: "destructive", onPress: trySimpleDelete }
       ]);
     }
   }
@@ -86,9 +166,9 @@ export default function ManageCategories() {
                 <TouchableOpacity onPress={() => { setEditingId(item.id); setNewTitle(item.title); }}>
                   <Ionicons name="pencil" size={20} color="#FFD700" style={{ marginRight: 15 }} />
                 </TouchableOpacity>
-                <TouchableOpacity onPress={() => handleDelete(item.id)}>
-                  <Ionicons name="trash-outline" size={20} color="#E50914" />
-                </TouchableOpacity>
+                <TouchableOpacity onPress={() => handleDelete(item.id, item.title)}>
+  <Ionicons name="trash-outline" size={20} color="#E50914" />
+</TouchableOpacity>
               </View>
             </View>
           )}

@@ -1,20 +1,31 @@
-import React from 'react';
 import { Tabs } from 'expo-router';
 import { FontAwesome } from '@expo/vector-icons';
+import { Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; // Hook importante
 
 export default function TabLayout() {
+  const insets = useSafeAreaInsets(); // Pega as medidas da barra do sistema
+
   return (
     <Tabs screenOptions={{ 
-      tabBarActiveTintColor: '#E50914', // Vermelho Netflix
-      tabBarStyle: {
-      backgroundColor: '#000',      // Fundo preto
-      borderTopWidth: 0,            // Remove a linha cinza do topo se quiser
-      height: 70,                   // Aumente para 70, 80 ou 90 conforme o gosto
-      paddingBottom: 10,            // Espaço interno embaixo dos nomes
-      paddingTop: 10,               // Espaço interno acima dos ícones
-    },
-      headerShown: false, // Remove a barra superior "Tab One"
-    }}>
+  tabBarActiveTintColor: '#E50914', 
+  tabBarStyle: {
+    backgroundColor: '#000',
+    borderTopWidth: 0,
+    // Aumentamos a base para 80 no Android para caber o texto
+    height: Platform.OS === 'ios' ? 90 : 80 + insets.bottom, 
+    // O segredo: um padding menor no bottom para o texto subir
+    paddingBottom: Platform.OS === 'ios' ? insets.bottom : insets.bottom + 12,
+    paddingTop: 8,
+  },
+  // Garante que o texto tenha um tamanho bom e não suma
+  tabBarLabelStyle: {
+    fontSize: 12,
+    fontWeight: 'bold',
+    marginBottom: 5, // Dá uma subidinha extra no texto
+  },
+  headerShown: false,
+}}>
       <Tabs.Screen
         name="index"
         options={{
@@ -30,13 +41,12 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-  name="profile" // Nome do arquivo que vamos criar
-  options={{
-    title: 'Perfil',
-    tabBarIcon: ({ color }) => <FontAwesome name="user" size={24} color={color} />,
-  }}
-/>
+        name="profile"
+        options={{
+          title: 'Perfil',
+          tabBarIcon: ({ color }) => <FontAwesome name="user" size={24} color={color} />,
+        }}
+      />
     </Tabs>
-    
   );
 }

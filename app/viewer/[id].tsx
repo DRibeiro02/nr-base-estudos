@@ -1,27 +1,20 @@
 import { useLocalSearchParams, Stack } from 'expo-router';
-import { View, StyleSheet, ActivityIndicator, Text } from 'react-native';
-import { useEffect, useState } from 'react';
-import { supabase } from '../../src/lib/supabase';
+import { View, StyleSheet, ActivityIndicator, Text, Dimensions, Platform } from 'react-native';
+import { useState } from 'react';
+// IMPORTANTE: Ajuste o caminho abaixo para onde você criou os arquivos no Passo 1 e 2
+import PdfReader from '../../src/components/PdfReader'; 
 
 export default function PDFViewer() {
   const { path, title } = useLocalSearchParams();
-  const [signedUrl, setSignedUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(0);
 
-  useEffect(() => { if (path) getSecureUrl(); }, [path]);
-
-  async function getSecureUrl() {
-    const { data } = await supabase.storage
-      .from('educational-content')
-      .createSignedUrl(path as string, 3600);
-
-    if (data) setSignedUrl(data.signedUrl);
-    setLoading(false);
-  }
+  const pdfUrl = path as string;
 
   return (
     <View style={styles.container}>
-      {/* 1. Ajustando o Título no Topo Dinamicamente */}
       <Stack.Screen options={{ 
         headerTitle: (title as string) || 'Leitura',
         headerShown: true,
@@ -29,15 +22,46 @@ export default function PDFViewer() {
         headerTintColor: '#fff'
       }} />
 
-      {loading ? (
-        <View style={styles.center}><ActivityIndicator size="large" color="#E50914" /></View>
-      ) : signedUrl ? (
-        <iframe
-          src={`${signedUrl}#toolbar=0&navpanes=0`}
-          style={{ width: '100%', height: '100%', border: 'none' }}
-        />
+      {!path ? (
+        <View style={styles.center}>
+          <Text style={{color: '#fff'}}>Caminho do arquivo inválido.</Text>
+        </View>
       ) : (
-        <View style={styles.center}><Text style={{color: '#fff'}}>Erro ao carregar arquivo.</Text></View>
+        <View style={{ flex: 1 }}>
+          
+          {/* O Expo escolhe o .web ou .native automaticamente! */}
+          <PdfReader 
+            url={pdfUrl}
+            style={styles.pdf}
+            onLoad={() => setLoading(false)} // Usado pelo iframe (Web)
+            onLoadComplete={(numberOfPages: number) => { // Usado pelo nativo (Celular)
+              setTotalPages(numberOfPages);
+              setLoading(false);
+            }}
+            onPageChanged={(page: number) => setCurrentPage(page)} // Nativo
+            onError={(error: any) => { // Nativo
+              console.log("Erro no PDF:", error);
+              setLoading(false);
+            }}
+          />
+
+          {/* Rodapé com Contador (Só aparece no celular onde totalPages é calculado) */}
+          {!loading && totalPages > 0 && Platform.OS !== 'web' && (
+            <View style={styles.footer}>
+              <Text style={styles.pageText}>
+                {currentPage} de {totalPages}
+              </Text>
+            </View>
+          )}
+
+          {/* Loading Flutuante */}
+          {loading && (
+            <View style={[styles.center, StyleSheet.absoluteFill, { backgroundColor: '#000' }]}>
+              <ActivityIndicator size="large" color="#E50914" />
+            </View>
+          )}
+
+        </View>
       )}
     </View>
   );
@@ -45,5 +69,27 @@ export default function PDFViewer() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' }
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  pdf: {
+    flex: 1,
+    width: Dimensions.get('window').width,
+    height: Dimensions.get('window').height,
+    backgroundColor: '#000'
+  },
+  footer: {
+    position: 'absolute',
+    bottom: 20,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(30, 30, 30, 0.9)',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#333'
+  },
+  pageText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 14
+  }
 });
